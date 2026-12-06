@@ -22,8 +22,20 @@ function mulberry32(seed: number): Rng {
 
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `p${i + 1}`)
 
+/** Asserts every rule directly, independently of findAssignmentProblems. */
+function expectAllRules(people: readonly string[], a: Record<string, string>) {
+  expect(Object.keys(a).sort()).toEqual([...people].sort()) // everyone gives once
+  expect(new Set(Object.values(a)).size).toBe(people.length) // everyone receives once
+  for (const giver of people) {
+    const receiver = a[giver]
+    expect(people).toContain(receiver)
+    expect(receiver).not.toBe(giver) // nobody gets themselves
+    expect(a[receiver]).not.toBe(giver) // no mutual pair
+  }
+}
+
 describe('createAssignment', () => {
-  const counts = [2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25, 30, 50, 75, 100]
+  const counts = [3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25, 30, 50, 75, 100]
 
   it.each(counts)('always produces a valid assignment for %i participants', (n) => {
     const people = ids(n)
@@ -31,24 +43,19 @@ describe('createAssignment', () => {
     for (let run = 0; run < runs; run++) {
       const a = createAssignment(people)
       expect(findAssignmentProblems(people, a)).toEqual([])
+      expectAllRules(people, a)
     }
   })
 
-  it.each(counts)('never lets anyone receive their own name (%i participants, seeded)', (n) => {
+  it.each(counts)('never allows self-picks or mutual pairs (%i participants, seeded)', (n) => {
     const people = ids(n)
     const rng = mulberry32(n * 7919)
-    for (let run = 0; run < 500; run++) {
-      const a = createAssignment(people, rng)
-      for (const giver of people) expect(a[giver]).not.toBe(giver)
-      // every person is received exactly once
-      expect(new Set(Object.values(a)).size).toBe(n)
-      expect(Object.keys(a).sort()).toEqual([...people].sort())
-    }
+    for (let run = 0; run < 500; run++) expectAllRules(people, createAssignment(people, rng))
   })
 
   it('the last participant to pick never gets themselves, whatever the picking order', () => {
     const rng = mulberry32(42)
-    for (let n = 2; n <= 30; n++) {
+    for (let n = 3; n <= 30; n++) {
       const people = ids(n)
       for (let run = 0; run < 200; run++) {
         const a = createAssignment(people, rng)
@@ -65,22 +72,30 @@ describe('createAssignment', () => {
     }
   })
 
-  it('handles the 2-person case as a swap', () => {
-    expect(createAssignment(['a', 'b'])).toEqual({ a: 'b', b: 'a' })
+  it('refuses 2 people, because they could only swap (a mutual pair)', () => {
+    expect(() => createAssignment(['a', 'b'])).toThrow()
   })
 
-  it('is uniform over all 9 derangements of 4 people', () => {
+  it('3 people always form a loop of three', () => {
+    const loops = [
+      { a: 'b', b: 'c', c: 'a' },
+      { a: 'c', b: 'a', c: 'b' },
+    ]
+    for (let run = 0; run < 500; run++) expect(loops).toContainEqual(createAssignment(['a', 'b', 'c']))
+  })
+
+  it('is uniform over the 6 valid draws of 4 people (no two-pair swaps)', () => {
     const people = ids(4)
     const rng = mulberry32(2024)
     const counts = new Map<string, number>()
-    const runs = 45000
+    const runs = 30000
     for (let i = 0; i < runs; i++) {
       const a = createAssignment(people, rng)
       const key = people.map((p) => a[p]).join(',')
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }
-    expect(counts.size).toBe(9) // includes two-pair swaps, not only single cycles
-    const expected = runs / 9
+    expect(counts.size).toBe(6) // only the 4-person loops; a→b,b→a,c→d,d→c is excluded
+    const expected = runs / 6
     for (const c of counts.values()) {
       expect(Math.abs(c - expected) / expected).toBeLessThan(0.06)
     }
@@ -89,7 +104,7 @@ describe('createAssignment', () => {
   it('falls back to a guaranteed derangement when the retry budget is exhausted', () => {
     // rng ≈ 1 makes Fisher–Yates return the identity (never a derangement)
     const stuck: Rng = () => 0.999999
-    for (let n = 2; n <= 20; n++) {
+    for (let n = 3; n <= 20; n++) {
       const people = ids(n)
       const a = createAssignment(people, stuck, 5)
       expect(isValidAssignment(people, a)).toBe(true)
@@ -110,7 +125,7 @@ describe('createAssignment', () => {
     expect(people).toEqual(copy)
   })
 
-  it('rejects fewer than 2 participants', () => {
+  it('rejects fewer than 3 participants', () => {
     expect(() => createAssignment([])).toThrow()
     expect(() => createAssignment(['solo'])).toThrow()
   })
@@ -134,6 +149,15 @@ describe('sattoloCycle', () => {
 })
 
 describe('findAssignmentProblems', () => {
+  it('detects mutual pairs', () => {
+    const people = ['a', 'b', 'c', 'd']
+    expect(findAssignmentProblems(people, { a: 'b', b: 'a', c: 'd', d: 'c' })).toEqual([
+      'a and b were assigned to each other',
+      'c and d were assigned to each other',
+    ])
+    expect(findAssignmentProblems(people, { a: 'b', b: 'c', c: 'd', d: 'a' })).toEqual([])
+  })
+
   it('detects self-assignment, duplicates, missing and unknown entries', () => {
     const people = ['a', 'b', 'c']
     expect(findAssignmentProblems(people, { a: 'a', b: 'c', c: 'b' })).toContain('a was assigned themselves')

@@ -1,7 +1,8 @@
 import { createDraw, isAppState, type AppState } from './drawState'
 
-const KEY = 'secret-santa-bowl:v2'
-const OLD_KEYS = ['secret-santa-bowl:v1']
+// v3: draws made with the no-mutual-pairs rule. Older saved draws are discarded.
+const KEY = 'secret-santa-bowl:v3'
+const OLD_KEYS = ['secret-santa-bowl:v1', 'secret-santa-bowl:v2']
 
 /** Returns the saved draw, or creates (and saves) a fresh one before anyone reveals anything. */
 export function loadState(): AppState {

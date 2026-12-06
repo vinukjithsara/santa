@@ -44,17 +44,37 @@ There is deliberately **no** way to view, list or export assignments. There is n
 
 ## The draw
 
-- The whole draw is made **once**, the first time the app opens (and again only after **Reset draw**). It is saved in `localStorage` until reset, and a turn only looks up the saved result. Nothing is re-drawn between turns, so the last person always gets a valid name.
-- The draw is done in [`src/lib/draw.ts`](src/lib/draw.ts). It shuffles the names (Fisher–Yates, using `crypto.getRandomValues`) and keeps the shuffle only if nobody gets themselves (a derangement). Every valid draw is equally likely. In theory the 1000-try limit could run out; if it does, the draw falls back to Sattolo's algorithm, which always produces a valid draw.
-- The result is checked before it is used, and again when a saved draw is loaded.
+### Rules
+
+1. Every participant gives a gift to exactly one person.
+2. Every participant receives a gift from exactly one person.
+3. Nobody picks themselves.
+4. **No mutual pairs.** If Vinuk gets Hashini, Hashini can **not** get Vinuk.
+
+With five people, rules 3 and 4 together leave exactly one shape: a single loop through everyone, for example Vinuk → Ushara → Saarya → Hashini → Sanuthi → Vinuk. There are 24 such loops, and the draw picks one of them completely at random.
+
+### How it works
+
+- The whole draw is made **once**, the first time the app opens, before anyone picks. **Reset draw** makes a completely new one that follows the same rules. The draw is saved in `localStorage` until reset, and a turn only looks up the saved result. Nothing is re-drawn between turns, so the last person always gets a valid name.
+- The draw is done in [`src/lib/draw.ts`](src/lib/draw.ts):
+  1. It makes a random shuffle (Fisher–Yates, using `crypto.getRandomValues`).
+  2. It checks the shuffle against **all** the rules.
+  3. If any rule fails, it throws the shuffle away and tries again.
+
+  This means every valid draw is equally likely. For five people, about 1 shuffle in 5 is valid. In theory the 1000-try limit could run out; if it does, the draw falls back to Sattolo's algorithm, which always produces one big loop, so the rules still hold. The final result is checked once more before it is used.
+- A saved draw is re-checked every time the app loads, so a saved draw that breaks any rule is never used.
+
+### Tests
 
 The tests ([`draw.test.ts`](src/lib/draw.test.ts) and [`drawState.test.ts`](src/lib/drawState.test.ts)) cover:
 
-- For the five real names, over 10,000 draws: all five receive a unique recipient and nobody gets themselves.
-- The final participant always gets a valid recipient, in thousands of random picking orders.
-- All 44 possible valid draws for five people come up about equally often.
-- Turns never change the assignment.
-- Reset, and loading saved data that has been tampered with.
+- For **Vinuk, Sanuthi, Ushara, Hashini and Saarya**, over 10,000 draws: unique recipients, no self-picks, no mutual pairs.
+- Every five-person draw is a single loop through all five.
+- The example Vinuk → Hashini, Hashini → Vinuk is rejected, including when it comes from a saved draw.
+- All 24 valid five-person draws come up about equally often.
+- The last person to pick always gets a valid name, whatever the picking order.
+- Reset always produces a new valid draw.
+- The general algorithm, tested from 3 to 100 people. For 4 people, the "two swapping pairs" draw is excluded. Two people are refused, because they could only swap with each other.
 
 ## ⚠️ Security limitations, please read
 

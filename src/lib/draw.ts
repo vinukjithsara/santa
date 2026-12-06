@@ -1,19 +1,27 @@
 /**
  * Secret Santa assignment algorithm.
  *
- * The whole draw is generated ONCE, up front, when the organiser presses
- * "Start draw". Pressing the pick button afterwards only *reveals* the
- * pre-computed result, so the last participant can never be left with only
- * their own name in the bowl.
+ * Rules every assignment must satisfy:
+ *   1. Every participant gives to exactly one person.
+ *   2. Every participant receives from exactly one person.
+ *   3. Nobody gets themselves.
+ *   4. No mutual pairs: if A gives to B, then B must not give to A.
  *
- * Approach: draw a uniformly random permutation (Fisher–Yates) and keep it only
- * if it is a derangement (nobody maps to themselves). Roughly 1 in e (~37%) of
- * permutations are derangements, so this needs ~2.7 tries on average and gives
- * every valid assignment the same probability. As a hard guarantee, if the
- * attempt budget is ever exhausted we fall back to Sattolo's algorithm, which
- * always produces a single cycle (and therefore never a fixed point).
- * The result is validated before it is returned.
+ * In permutation terms, rules 3 and 4 mean the permutation has no cycles of length 1
+ * or 2. The whole draw is generated ONCE, before the first reveal. Turns only *look
+ * up* the stored result, so the last participant always has a valid name.
+ *
+ * Approach (rejection sampling): draw a uniformly random permutation with
+ * Fisher–Yates, validate it against all rules, and if it fails, draw again. Every
+ * valid assignment is therefore equally likely. For 5 people, 24 of the 120
+ * permutations are valid (one 5-person loop), so it takes about 5 tries on
+ * average. If the attempt budget is ever exhausted (practically impossible), we
+ * fall back to Sattolo's algorithm, which always produces one single loop through
+ * everyone and so satisfies every rule. The result is validated before it is returned.
  */
+
+/** Smallest group for which a valid draw exists (2 people could only swap). */
+export const MIN_PARTICIPANTS_FOR_DRAW = 3
 
 /** Returns a float in [0, 1). */
 export type Rng = () => number
@@ -81,6 +89,9 @@ export function findAssignmentProblems(ids: readonly string[], assignment: Assig
     }
     if (!idSet.has(receiver)) problems.push(`${giver} was assigned unknown recipient ${receiver}`)
     if (receiver === giver) problems.push(`${giver} was assigned themselves`)
+    else if (assignment[receiver] === giver && giver < receiver) {
+      problems.push(`${giver} and ${receiver} were assigned to each other`)
+    }
     if (seenReceivers.has(receiver)) problems.push(`${receiver} was assigned more than once`)
     seenReceivers.add(receiver)
   }
@@ -103,23 +114,27 @@ function zip(givers: readonly string[], receivers: readonly string[]): Assignmen
 }
 
 /**
- * Creates a complete, valid Secret Santa assignment for the given participant ids.
- * Throws if fewer than 2 participants or duplicate ids are supplied.
+ * Creates a complete, valid Secret Santa assignment for the given participant ids:
+ * nobody gets themselves and no two people get each other.
+ * Throws if fewer than 3 participants or duplicate ids are supplied.
  */
 export function createAssignment(
   ids: readonly string[],
   rng: Rng = secureRandom,
   maxAttempts = 1000,
 ): Assignment {
-  if (ids.length < 2) throw new Error('A Secret Santa draw needs at least 2 participants')
+  if (ids.length < MIN_PARTICIPANTS_FOR_DRAW) {
+    throw new Error(`A draw without mutual pairs needs at least ${MIN_PARTICIPANTS_FOR_DRAW} participants`)
+  }
   if (new Set(ids).size !== ids.length) throw new Error('Participant ids must be unique')
 
   let assignment: Assignment | null = null
   for (let attempt = 0; attempt < maxAttempts && !assignment; attempt++) {
-    const receivers = shuffle(ids, rng)
-    if (receivers.every((r, i) => r !== ids[i])) assignment = zip(ids, receivers)
+    const candidate = zip(ids, shuffle(ids, rng))
+    if (isValidAssignment(ids, candidate)) assignment = candidate
   }
-  // Practically unreachable with a real RNG ((1 - 1/e)^1000 ≈ 1e-199), but guarantees termination.
+  // Practically unreachable with a real RNG, but guarantees termination: one big
+  // loop through everyone has no self-picks and no mutual pairs when n >= 3.
   assignment ??= zip(ids, sattoloCycle(ids, rng))
 
   const problems = findAssignmentProblems(ids, assignment)
