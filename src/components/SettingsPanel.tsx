@@ -1,7 +1,8 @@
-import { RotateCcw, Settings, Sparkles, Users, Volume2 } from 'lucide-react'
+import { Lock, LogOut, RotateCcw, Settings, Sparkles, Unlock, Users, Volume2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useSettings } from '../lib/settingsContext'
-import { ConfirmDialog, FestiveButton, Modal } from './ui'
+import { PasswordForm } from './PasswordForm'
+import { FestiveButton, Modal } from './ui'
 
 interface SettingsPanelProps {
   open: boolean
@@ -22,7 +23,7 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: 
         checked ? 'border-pine bg-pine' : 'border-pine-dark/25 bg-pine-dark/15'
       }`}
     >
-      <span className={`absolute left-1 top-1/2 text-[10px] font-bold text-white transition-opacity ${checked ? 'opacity-100' : 'opacity-0'} -translate-y-1/2`}>
+      <span className={`absolute left-1 top-1/2 -translate-y-1/2 text-[10px] font-bold text-white transition-opacity ${checked ? 'opacity-100' : 'opacity-0'}`}>
         ON
       </span>
       <span
@@ -47,17 +48,41 @@ function Row({ icon, title, children }: { icon: ReactNode; title: string; childr
   )
 }
 
+type Stage = 'login' | 'settings' | 'reset'
+
 /**
- * The only organiser controls. Deliberately has no way to view, list or export
+ * Password-protected settings. Opening it always starts at the password prompt,
+ * and closing it logs out again. It deliberately has no way to view, list or export
  * any assignment: the app never shows who picked whom.
  */
 export function SettingsPanel({ open, participantCount, onClose, onResetDraw }: SettingsPanelProps) {
   const { sound, animations, setSound, setAnimations } = useSettings()
-  const [confirmReset, setConfirmReset] = useState(false)
+  const [stage, setStage] = useState<Stage>('login')
+
+  /** Close and log out: the next visit asks for the password again. */
+  const logout = () => {
+    setStage('login')
+    onClose()
+  }
 
   return (
     <>
-      <Modal open={open && !confirmReset} onClose={onClose} title="Settings" icon={<Settings className="size-7" />}>
+      {/* 1. password prompt */}
+      <Modal open={open && stage === 'login'} onClose={logout} title="Organiser Login" icon={<Lock className="size-7" />}>
+        <p className="mb-4 text-pine-dark/75">Enter the organiser password to open Settings.</p>
+        <PasswordForm
+          submitLabel={
+            <>
+              <Unlock className="size-5" /> Unlock
+            </>
+          }
+          onSuccess={() => setStage('settings')}
+          onCancel={logout}
+        />
+      </Modal>
+
+      {/* 2. the settings themselves */}
+      <Modal open={open && stage === 'settings'} onClose={logout} title="Settings" icon={<Settings className="size-7" />}>
         <ul className="divide-y divide-pine/10 overflow-hidden rounded-2xl border border-pine/15 bg-white/70">
           <Row icon={<Users className="size-5" />} title="Participants">
             <span className="rounded-full bg-gold/30 px-3 py-0.5 text-lg font-bold text-santa-dark">{participantCount}</span>
@@ -70,35 +95,41 @@ export function SettingsPanel({ open, participantCount, onClose, onResetDraw }: 
           </Row>
         </ul>
 
-        <FestiveButton variant="red" className="mt-5 w-full" onClick={() => setConfirmReset(true)}>
-          <RotateCcw className="size-5" /> Reset draw
-        </FestiveButton>
+        <div className="mt-5 flex flex-col gap-3 sm:flex-row">
+          <FestiveButton variant="red" className="flex-1" onClick={() => setStage('reset')}>
+            <RotateCcw className="size-5" /> Reset draw
+          </FestiveButton>
+          <FestiveButton variant="outline" className="flex-1" onClick={logout}>
+            <LogOut className="size-5" /> Log out
+          </FestiveButton>
+        </div>
 
         <p className="mt-4 text-xs leading-relaxed text-pine-dark/60">
-          The app never shows who picked whom. Results are saved only on this device. A technically skilled person could still read
-          them from the browser's storage, so this is not secret from the device owner in a security sense.
+          The app never shows who picked whom. Results and this password check live only in this browser, so a technically
+          skilled person could still get around them. This is not secure in a security sense.
         </p>
       </Modal>
 
-      <ConfirmDialog
-        open={open && confirmReset}
-        danger
-        icon={<RotateCcw className="size-7" />}
-        title="Reset the draw?"
-        message={
-          <>
-            The current draw will be deleted and a completely new random one made. Everyone will need to pick again.{' '}
-            <b>This cannot be undone.</b>
-          </>
-        }
-        confirmLabel="Yes, reset draw"
-        onCancel={() => setConfirmReset(false)}
-        onConfirm={() => {
-          setConfirmReset(false)
-          onClose()
-          onResetDraw()
-        }}
-      />
+      {/* 3. reset needs the password again */}
+      <Modal open={open && stage === 'reset'} onClose={logout} title="Reset the draw?" icon={<RotateCcw className="size-7" />}>
+        <p className="mb-4 text-pine-dark/80">
+          The current draw will be deleted and a completely new random one made. Everyone will need to pick again.{' '}
+          <b>This cannot be undone.</b> Enter the password again to confirm.
+        </p>
+        <PasswordForm
+          submitVariant="red"
+          submitLabel={
+            <>
+              <RotateCcw className="size-5" /> Reset draw
+            </>
+          }
+          onSuccess={() => {
+            onResetDraw()
+            logout()
+          }}
+          onCancel={() => setStage('settings')}
+        />
+      </Modal>
     </>
   )
 }

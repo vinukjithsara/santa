@@ -24,14 +24,17 @@ npm run build      # production build in dist/
 3. On the full-screen private reveal, press **Unfold my slip** to see who you buy a gift for.
 4. Press **HIDE MY RESULT**. The result is cleared at once and the welcome screen is ready for the next person.
 
-## Settings (⚙ button, bottom-left)
+## Settings (⚙ button, bottom-left), password protected
+
+Pressing ⚙ opens a small **Organiser Login** popup. Settings open only after the organiser password is entered. A wrong password shows **"Incorrect password!"**. The **Show/Hide** button reveals or hides what you type. The password is not shown anywhere in the app; organisers get it separately.
 
 | Setting | What it does |
 | --- | --- |
 | **Participants** | Shows how many people are in the draw (5). |
 | **Sound** | Turns the sound effects on or off: name tap, bowl rustle, slip whoosh, reveal chime. |
 | **Animation** | Turns the animations on or off. When off, the snow stops and the reveal appears instantly. |
-| **Reset draw** | After a confirmation, deletes the current draw and makes a completely new random one. Everyone picks again. |
+| **Reset draw** | Asks for the password **again**, then deletes the current draw and makes a completely new random one. Everyone picks again. |
+| **Log out** | Closes Settings. Closing Settings in any way (✕, Esc, Log out) logs out, so the next visit asks for the password again. |
 
 The Sound and Animation choices are remembered on this device.
 
@@ -53,7 +56,16 @@ The tests ([`draw.test.ts`](src/lib/draw.test.ts) and [`drawState.test.ts`](src/
 - Turns never change the assignment.
 - Reset, and loading saved data that has been tampered with.
 
-## ⚠️ Privacy limitation, please read
+## ⚠️ Security limitations, please read
+
+**The settings password is a convenience lock, not real security.** It is checked in the browser. The code stores only a SHA-256 hash of the password, not the password itself, but:
+
+- Anyone who opens the browser's developer tools can bypass the check or edit the page.
+- A short password can be recovered from its hash by guessing.
+
+If you need the password to really protect anything, it must be checked on a server.
+
+### Privacy of the draw
 
 The app never displays anyone else's assignment, but **the assignments are not cryptographically hidden from whoever controls the device**. This is a client-side website on a shared computer, so the full draw sits in the browser's `localStorage`. A technically knowledgeable person could read it with the browser's developer tools, or by inspecting the code. The app keeps results private from casual viewing; it does not stop a determined device owner.
 
