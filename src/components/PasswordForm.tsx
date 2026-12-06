@@ -1,38 +1,43 @@
 import { motion, useAnimationControls } from 'framer-motion'
-import { Eye, EyeOff, KeyRound } from 'lucide-react'
+import { Eye, EyeOff, KeyRound, Loader2 } from 'lucide-react'
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { checkSettingsPassword } from '../lib/password'
 import { FestiveButton } from './ui'
 
 interface PasswordFormProps {
   /** Text on the confirm button, e.g. "Unlock". */
   submitLabel: ReactNode
   submitVariant?: 'red' | 'green'
-  onSuccess: () => void
+  /** Checks the password on the server. Resolve to null on success, or an error message. */
+  onSubmit: (password: string) => Promise<string | null>
   onCancel: () => void
+  children?: ReactNode
 }
 
-/** Password input with Show/Hide toggle. Calls onSuccess only for the correct settings password. */
-export function PasswordForm({ submitLabel, submitVariant = 'green', onSuccess, onCancel }: PasswordFormProps) {
+/** Password input with Show/Hide toggle. The password is verified by the server, never in the browser. */
+export function PasswordForm({ submitLabel, submitVariant = 'green', onSubmit, onCancel, children }: PasswordFormProps) {
   const [value, setValue] = useState('')
   const [visible, setVisible] = useState(false)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [checking, setChecking] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const shake = useAnimationControls()
   const id = useId()
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (checkSettingsPassword(value)) {
+    if (checking || !value) return
+    setChecking(true)
+    const problem = await onSubmit(value)
+    setChecking(false)
+    if (problem === null) {
       setValue('')
-      setError(false)
-      onSuccess()
-    } else {
-      setError(true)
-      setValue('')
-      void shake.start({ x: [0, -10, 10, -8, 8, -4, 0], transition: { duration: 0.45 } })
-      inputRef.current?.focus()
+      setError(null)
+      return
     }
+    setError(problem)
+    setValue('')
+    void shake.start({ x: [0, -10, 10, -8, 8, -4, 0], transition: { duration: 0.45 } })
+    inputRef.current?.focus()
   }
 
   return (
@@ -49,15 +54,16 @@ export function PasswordForm({ submitLabel, submitVariant = 'green', onSuccess, 
           value={value}
           onChange={(e) => {
             setValue(e.target.value)
-            setError(false)
+            setError(null)
           }}
           autoFocus
           autoComplete="off"
           autoCapitalize="off"
           autoCorrect="off"
           spellCheck={false}
-          aria-invalid={error}
-          aria-describedby={error ? `${id}-error` : undefined}
+          disabled={checking}
+          aria-invalid={error !== null}
+          aria-describedby={`${id}-error`}
           placeholder="Enter password"
           className={`w-full rounded-2xl border-2 bg-white py-3 pl-11 pr-24 text-lg outline-none transition focus:ring-4 ${
             error ? 'border-santa focus:ring-santa/15' : 'border-pine/25 focus:border-pine focus:ring-pine/15'
@@ -78,15 +84,18 @@ export function PasswordForm({ submitLabel, submitVariant = 'green', onSuccess, 
       </motion.div>
 
       <p id={`${id}-error`} role="alert" className="mt-2 min-h-6 font-semibold text-santa">
-        {error && 'Incorrect password!'}
+        {error}
       </p>
 
+      {children}
+
       <div className="mt-3 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-        <FestiveButton variant="outline" onClick={onCancel}>
+        <FestiveButton variant="outline" onClick={onCancel} disabled={checking}>
           Cancel
         </FestiveButton>
-        <FestiveButton type="submit" variant={submitVariant} disabled={!value}>
-          {submitLabel}
+        <FestiveButton type="submit" variant={submitVariant} disabled={!value || checking}>
+          {checking ? <Loader2 className="size-5 animate-spin" /> : null}
+          {checking ? 'Checking…' : submitLabel}
         </FestiveButton>
       </div>
     </form>

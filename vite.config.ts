@@ -8,7 +8,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'supabase/**/*.test.ts'],
     // The algorithm tests run thousands of draws; allow headroom on slow or busy machines.
     testTimeout: 30_000,
   },

@@ -1,92 +1,104 @@
-# 🎅 Secret Santa – Private Christmas Draw
+# 🎅 Secret Santa – Shared Christmas Draw
 
-A virtual Christmas bowl holding five folded paper slips. The five participants take turns on the same laptop to find out, privately, who they are buying a gift for. **Nobody, not even the organiser, can see who picked whom through the app.**
+One shared Secret Santa draw for **Vinuk, Sanuthi, Ushara, Hashini and Saarya**. Everyone opens the same website on their own phone. Each person:
 
-Participants (preloaded, nothing to type): **Vinuk, Sanuthi, Ushara, Hashini, Saarya**.
+1. taps their name,
+2. enters their private 6-digit PIN,
+3. presses **PICK MY SECRET SANTA** to privately see who they buy a gift for.
 
-Built with React, TypeScript, Tailwind CSS v4, Framer Motion, Lucide icons and `localStorage`. There is no backend.
+Every phone sees who has already picked, live.
 
-## Run it
+Built with React, TypeScript, Tailwind CSS and Framer Motion, hosted on **Vercel**, with **Supabase** (Postgres + Realtime) as the shared database.
+
+## How it stays fair and private
+
+- **The draw is made once, on the server**, when the organiser presses *Start draw* (or *Reset draw*). Every draw is checked before it's published:
+  - exactly one recipient each,
+  - every person received exactly once (no duplicate recipients),
+  - nobody gets themselves,
+  - no two people get each other.
+
+  Invalid draws are thrown away and redrawn. The database's own constraints also make duplicate recipients and self-assignments impossible.
+- **Assignments never leave the database.** Row Level Security (RLS) blocks the website from reading the `assignments`, `participant_secrets` and `admin_config` tables. There is no results page or history. A participant gets **only their own** recipient, after their PIN is verified on the server.
+- **One draw per person, even with phones racing each other.** Each draw runs in one locked database transaction, so two phones can't draw at the same moment.
+- **PINs and the settings password** are stored only as bcrypt hashes. After 5 wrong tries, that PIN or the password is locked for 5 minutes.
+- The website only ever uses the public **anon / publishable key**. The service-role key is never needed.
+
+All server logic is in [`supabase/migrations/20261206000000_secret_santa.sql`](supabase/migrations/20261206000000_secret_santa.sql).
+
+## Setup (about 10 minutes)
+
+### 1. Create the database
+
+1. Open your project at [supabase.com](https://supabase.com) → **SQL Editor** → **New query**.
+2. Paste the **whole** contents of `supabase/migrations/20261206000000_secret_santa.sql` and press **Run**. It's safe to run again later.
+3. In a new query, set the settings password. It's stored only as a hash, never in this repo:
+
+   ```sql
+   select santa_private.set_settings_password('YOUR-SETTINGS-PASSWORD');
+   ```
+
+4. Optional check: **Database → Publications → supabase_realtime** should list `participants` and `draw_state`. The SQL adds them automatically.
+
+### 2. Get the two public values
+
+In Supabase, go to **Project Settings → API** (or **API Keys**) and copy:
+
+- **Project URL**, e.g. `https://abcd1234.supabase.co`
+- **Publishable key** (`sb_publishable_…`) or the legacy **anon public** key
+
+⚠️ Never use the `service_role` / secret key in this app.
+
+### 3. Run locally (optional)
 
 ```bash
+cp .env.example .env.local    # then paste the two values into .env.local
 npm install
-npm run dev        # open http://localhost:5173
-npm test           # tests for the draw
-npm run build      # production build in dist/
+npm run dev                   # http://localhost:5173
 ```
 
-> On Windows, run `npm test` from PowerShell or cmd. Git Bash can open the project with a lowercase drive letter (`d:` instead of `D:`), and Vitest then fails with `Cannot read properties of undefined (reading 'config')`.
+`.env.local` is git-ignored.
 
-## How a turn works
+### 4. Deploy to Vercel
 
-1. Tap your own name on the welcome screen. Names marked ✓ have already picked.
-2. Press **PICK MY SECRET SANTA**. The bowl shakes and a folded slip comes out.
-3. On the full-screen private reveal, press **Unfold my slip** to see who you buy a gift for.
-4. Press **HIDE MY RESULT**. The result is cleared at once and the welcome screen is ready for the next person.
+1. Vercel → your project → **Settings → Environment Variables**. Add both variables for **Production** and **Preview**:
+   - `VITE_SUPABASE_URL` = your Project URL
+   - `VITE_SUPABASE_ANON_KEY` = your publishable / anon key
+2. Push to GitHub, or press **Redeploy** in Vercel. Environment variables only take effect on a **new deploy**.
 
-## Settings (⚙ button, bottom-left), password protected
+### 5. Start the draw
 
-Pressing ⚙ opens a small **Organiser Login** popup. Settings open only after the organiser password is entered. A wrong password shows **"Incorrect password!"**. The **Show/Hide** button reveals or hides what you type. The password is not shown anywhere in the app; organisers get it separately.
+1. Open the site → ⚙ (bottom-left) → enter the settings password → **Start draw** → enter the password again.
+2. The 5 PINs are shown **once**. Send each person **only their own PIN**, privately (for example by direct message).
+3. Everyone opens the site and draws.
 
-| Setting | What it does |
-| --- | --- |
-| **Participants** | Shows how many people are in the draw (5). |
-| **Sound** | Turns the sound effects on or off: name tap, bowl rustle, slip whoosh, reveal chime. |
-| **Animation** | Turns the animations on or off. When off, the snow stops and the reveal appears instantly. |
-| **Reset draw** | Asks for the password **again**, then deletes the current draw and makes a completely new random one. Everyone picks again. |
-| **Log out** | Closes Settings. Closing Settings in any way (✕, Esc, Log out) logs out, so the next visit asks for the password again. |
+**Reset draw** (password needed twice) makes a brand-new valid draw and clears who has picked. Tick *Also create new PINs* if PINs may have leaked.
 
-The Sound and Animation choices are remembered on this device.
+## ✅ Before the real draw: two-phone test
 
-The 🎵 button in the bottom-right corner plays optional background music ("Jingle Bells", public domain, generated in the browser).
+Do this on your real Supabase project:
 
-There is deliberately **no** way to view, list or export assignments. There is no admin view, no history and no results page. The app only ever looks up one recipient: the current person's, after they unfold their slip.
+1. Start the draw and note the PINs.
+2. Open the site on **two phones**. The status pill on both should say **● Live**.
+3. On phone 1, draw as one person. On phone 2, that name should get a green ✓ **within a second or two**, without refreshing.
+4. On phone 2, tap that name → you should see "This participant has already picked!".
+5. Then **Reset draw** (with *Also create new PINs* ticked) before the real event, so nobody has seen a real result.
 
-## The draw
+## Tests
 
-### Rules
+```bash
+npm test
+```
 
-1. Every participant gives a gift to exactly one person.
-2. Every participant receives a gift from exactly one person.
-3. Nobody picks themselves.
-4. **No mutual pairs.** If Vinuk gets Hashini, Hashini can **not** get Vinuk.
+The tests run the real migration in PostgreSQL (PGlite, a dev-only dependency) as the public website role. They check:
 
-With five people, rules 3 and 4 together leave exactly one shape: a single loop through everyone, for example Vinuk → Ushara → Saarya → Hashini → Sanuthi → Vinuk. There are 24 such loops, and the draw picks one of them completely at random.
+- the assignment rules: 5 assignments, 5 unique recipients, no self, no reciprocal pairs, all 24 valid draws equally likely;
+- PIN and password checks, lockouts, one draw per person, safe retry after a dropped connection;
+- that the public role cannot read or change assignments, PINs or the password hash.
 
-### How it works
+> On Windows, run `npm test` from PowerShell or cmd (not Git Bash).
 
-- The whole draw is made **once**, the first time the app opens, before anyone picks. **Reset draw** makes a completely new one that follows the same rules. The draw is saved in `localStorage` until reset, and a turn only looks up the saved result. Nothing is re-drawn between turns, so the last person always gets a valid name.
-- The draw is done in [`src/lib/draw.ts`](src/lib/draw.ts):
-  1. It makes a random shuffle (Fisher–Yates, using `crypto.getRandomValues`).
-  2. It checks the shuffle against **all** the rules.
-  3. If any rule fails, it throws the shuffle away and tries again.
+## Honest limits
 
-  This means every valid draw is equally likely. For five people, about 1 shuffle in 5 is valid. In theory the 1000-try limit could run out; if it does, the draw falls back to Sattolo's algorithm, which always produces one big loop, so the rules still hold. The final result is checked once more before it is used.
-- A saved draw is re-checked every time the app loads, so a saved draw that breaks any rule is never used.
-
-### Tests
-
-The tests ([`draw.test.ts`](src/lib/draw.test.ts) and [`drawState.test.ts`](src/lib/drawState.test.ts)) cover:
-
-- For **Vinuk, Sanuthi, Ushara, Hashini and Saarya**, over 10,000 draws: unique recipients, no self-picks, no mutual pairs.
-- Every five-person draw is a single loop through all five.
-- The example Vinuk → Hashini, Hashini → Vinuk is rejected, including when it comes from a saved draw.
-- All 24 valid five-person draws come up about equally often.
-- The last person to pick always gets a valid name, whatever the picking order.
-- Reset always produces a new valid draw.
-- The general algorithm, tested from 3 to 100 people. For 4 people, the "two swapping pairs" draw is excluded. Two people are refused, because they could only swap with each other.
-
-## ⚠️ Security limitations, please read
-
-**The settings password is a convenience lock, not real security.** It is checked in the browser. The code stores only a SHA-256 hash of the password, not the password itself, but:
-
-- Anyone who opens the browser's developer tools can bypass the check or edit the page.
-- A short password can be recovered from its hash by guessing.
-
-If you need the password to really protect anything, it must be checked on a server.
-
-### Privacy of the draw
-
-The app never displays anyone else's assignment, but **the assignments are not cryptographically hidden from whoever controls the device**. This is a client-side website on a shared computer, so the full draw sits in the browser's `localStorage`. A technically knowledgeable person could read it with the browser's developer tools, or by inspecting the code. The app keeps results private from casual viewing; it does not stop a determined device owner.
-
-If you need stronger privacy, use a trusted server, or an independent random assignment service that sends each participant their result privately (for example by email). That way the full list never sits on a shared device.
+- **The organiser sees the PINs** when starting the draw, in order to hand them out. They could draw as someone else. That person would then find their name already ✓ picked, so it can't happen unnoticed, but it can't be prevented without sending PINs directly to each person (e.g. by email).
+- **Database admins can read everything.** Anyone with access to the Supabase dashboard (SQL Editor / Table Editor) can see the `assignments` table. Keep dashboard access to people you trust.

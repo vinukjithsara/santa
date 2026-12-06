@@ -1,33 +1,27 @@
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { Settings } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Backdrop } from './components/Backdrop'
 import { Header } from './components/Header'
 import { MusicToggle } from './components/MusicToggle'
 import { RevealScreen } from './components/RevealScreen'
 import { SettingsPanel } from './components/SettingsPanel'
 import { WelcomeScreen } from './components/WelcomeScreen'
-import { markRevealed, participantById, recipientFor, resetDraw, type AppState } from './lib/drawState'
 import { useSettings } from './lib/settingsContext'
-import { loadState, saveState } from './lib/storage'
+import { useDrawStatus } from './lib/useDrawStatus'
 
+/** The current participant's result. Held in memory only, and cleared on "Hide my result". */
 interface ActiveReveal {
-  giverId: string
+  giverName: string
+  recipient: string
   unfolded: boolean
 }
 
 export default function App() {
-  // The complete draw is created (or restored) here, before anyone can reveal anything.
-  const [state, setState] = useState<AppState>(loadState)
+  const { status, error, live, refresh, markCompleted } = useDrawStatus()
   const [reveal, setReveal] = useState<ActiveReveal | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const { animations, sfx } = useSettings()
-
-  useEffect(() => saveState(state), [state])
-
-  const giver = reveal ? participantById(state, reveal.giverId) : undefined
-  // Only the person whose turn it is, and only after unfolding, gets a recipient name.
-  const receiver = reveal?.unfolded ? recipientFor(state, reveal.giverId) : undefined
 
   return (
     <MotionConfig skipAnimations={!animations} reducedMotion={animations ? 'user' : 'always'}>
@@ -37,18 +31,24 @@ export default function App() {
         {/* The welcome screen is hidden from focus and assistive tech while a private reveal is open */}
         <main className="relative z-10" inert={reveal !== null}>
           <Header />
-          <WelcomeScreen state={state} onPicked={(giverId) => setReveal({ giverId, unfolded: false })} />
+          <WelcomeScreen
+            status={status}
+            connectionError={error}
+            live={live}
+            onRetry={() => void refresh()}
+            onCompleted={markCompleted}
+            onPicked={(giverName, recipient) => setReveal({ giverName, recipient, unfolded: false })}
+          />
         </main>
 
         <AnimatePresence>
-          {reveal && giver && (
+          {reveal && (
             <RevealScreen
-              key={reveal.giverId}
-              giverName={giver.name}
-              receiverName={receiver?.name ?? null}
+              key={reveal.giverName}
+              giverName={reveal.giverName}
+              receiverName={reveal.unfolded ? reveal.recipient : null}
               onUnfold={() => {
                 sfx('reveal')
-                setState((s) => markRevealed(s, reveal.giverId))
                 setReveal({ ...reveal, unfolded: true })
               }}
               onHide={() => {
@@ -75,9 +75,10 @@ export default function App() {
 
         <SettingsPanel
           open={settingsOpen}
-          participantCount={state.participants.length}
+          participantCount={status?.participants.length ?? 5}
+          drawActive={status?.active ?? false}
           onClose={() => setSettingsOpen(false)}
-          onResetDraw={() => setState((s) => resetDraw(s))}
+          onDrawReset={() => void refresh()}
         />
 
         <MusicToggle />
