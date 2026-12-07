@@ -16,7 +16,7 @@ const FALLBACK_POLL_MS = 4_000
  */
 export function useDrawStatus() {
   const [status, setStatus] = useState<DrawStatus | null>(null)
-  const [error, setError] = useState<'network' | 'server' | 'not_configured' | null>(isConfigured ? null : 'not_configured')
+  const [error, setError] = useState<'network' | 'server' | 'not_configured' | 'needs_migration' | null>(isConfigured ? null : 'not_configured')
   const [live, setLive] = useState(false)
   const [lastSync, setLastSync] = useState<Date | null>(null)
 

@@ -10,7 +10,7 @@ import { FestiveButton } from './ui'
 interface WelcomeScreenProps {
   status: DrawStatus | null
   /** Connection problem, if any (status may still hold the last known data). */
-  connectionError: 'network' | 'server' | 'not_configured' | null
+  connectionError: 'network' | 'server' | 'not_configured' | 'needs_migration' | null
   live: boolean
   onRetry: () => void
   /** The server confirmed this participant's draw; the slip has come out of the bowl. */

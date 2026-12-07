@@ -7,6 +7,9 @@ interface ImportMetaEnv {
   readonly VITE_SUPABASE_PUBLISHABLE_KEY?: string
 }
 
+/** Short git commit id this build was made from (shown in the footer). */
+declare const __BUILD_ID__: string
+
 interface ImportMeta {
   readonly env: ImportMetaEnv
 }

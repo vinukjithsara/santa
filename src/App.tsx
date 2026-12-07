@@ -85,10 +85,11 @@ export default function App() {
         <MusicToggle />
 
         {/* Small diagnostics: lets you check that every phone uses the same database and is syncing. */}
-        {projectRef && !reveal && (
+        {!reveal && (
           <p className="pointer-events-none fixed inset-x-0 bottom-1 z-[55] text-center text-[10px] text-pine-dark/70 sm:text-[11px]">
-            DB {projectRef} · {live ? 'live' : 'polling'}
-            {lastSync && ` · synced ${lastSync.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`}
+            {projectRef && <>DB {projectRef} · {live ? 'live' : 'polling'} · </>}
+            {lastSync && `synced ${lastSync.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })} · `}
+            build {__BUILD_ID__}
           </p>
         )}
       </div>

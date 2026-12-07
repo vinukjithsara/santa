@@ -14,7 +14,7 @@ export interface DrawStatus {
 }
 
 /** network: could not reach Supabase. server: Supabase answered with an error (e.g. SQL not installed). */
-type CommonError = 'network' | 'server' | 'not_configured'
+type CommonError = 'network' | 'server' | 'not_configured' | 'needs_migration'
 export type DrawError = CommonError | 'not_started' | 'unknown_participant' | 'already_picked' | 'invalid_draw'
 export type AdminError = CommonError | 'wrong_password' | 'locked'
 
@@ -36,6 +36,9 @@ async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T | F
     if (error) {
       // PostgREST / Postgres errors carry a code; a failed fetch does not.
       console.warn(`[secret-santa] ${fn} failed`, error)
+      // PGRST202 = the database has no function with these parameters, i.e. the
+      // PIN-removal migration (20261207000000_remove_participant_pins.sql) hasn't been run.
+      if (error.code === 'PGRST202') return { ok: false, error: 'needs_migration' }
       return { ok: false, error: error.code ? 'server' : 'network' }
     }
     return data as T
@@ -109,6 +112,8 @@ export function errorMessage(error: DrawError | AdminError, retryAfterSeconds?: 
       return "Couldn't reach the server. Check your internet connection and try again."
     case 'not_configured':
       return 'The app is not connected to Supabase yet.'
+    case 'needs_migration':
+      return 'The database needs updating: the organiser must run 20261207000000_remove_participant_pins.sql in Supabase.'
     case 'invalid_draw':
       return 'The draw needs to be reset by the organiser.'
     default:
