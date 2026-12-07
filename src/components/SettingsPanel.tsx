@@ -1,4 +1,4 @@
-import { Copy, KeyRound, Lock, LogOut, Play, RotateCcw, Settings, Sparkles, Unlock, Users, Volume2 } from 'lucide-react'
+import { Lock, LogOut, Play, RotateCcw, Settings, Sparkles, Unlock, Users, Volume2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { errorMessage, resetDraw, verifySettingsPassword } from '../lib/api'
 import { useSettings } from '../lib/settingsContext'
@@ -52,7 +52,7 @@ function Row({ icon, title, children }: { icon: ReactNode; title: string; childr
   )
 }
 
-type Stage = 'login' | 'settings' | 'reset' | 'pins'
+type Stage = 'login' | 'settings' | 'reset'
 
 /**
  * Password-protected settings. The password is checked by the server (Supabase), and
@@ -62,14 +62,9 @@ type Stage = 'login' | 'settings' | 'reset' | 'pins'
 export function SettingsPanel({ open, participantCount, drawActive, onClose, onDrawReset }: SettingsPanelProps) {
   const { sound, animations, setSound, setAnimations } = useSettings()
   const [stage, setStage] = useState<Stage>('login')
-  const [newPinsForAll, setNewPinsForAll] = useState(false)
-  const [pins, setPins] = useState<{ name: string; pin: string }[]>([])
-
-  /** Close and log out: the next visit asks for the password again. PINs are forgotten. */
+  /** Close and log out: the next visit asks for the password again. */
   const logout = () => {
     setStage('login')
-    setPins([])
-    setNewPinsForAll(false)
     onClose()
   }
 
@@ -122,8 +117,8 @@ export function SettingsPanel({ open, participantCount, drawActive, onClose, onD
         </div>
 
         <p className="mt-4 text-xs leading-relaxed text-pine-dark/60">
-          The app never shows who picked whom: the assignments stay locked inside the database, and only each participant
-          (with their PIN) can see their own result.
+          The app never shows who picked whom: the assignments stay locked inside the database, and each person only sees
+          their own result when they pick.
         </p>
       </Modal>
 
@@ -136,7 +131,7 @@ export function SettingsPanel({ open, participantCount, drawActive, onClose, onD
               <b>This cannot be undone.</b>
             </>
           ) : (
-            <>A random draw for all {participantCount} people will be made and everyone gets a private PIN.</>
+            <>A random draw for all {participantCount} people will be made. After that, everyone can pick.</>
           )}{' '}
           Enter the password to confirm.
         </p>
@@ -148,60 +143,17 @@ export function SettingsPanel({ open, participantCount, drawActive, onClose, onD
             </>
           }
           onSubmit={async (password) => {
-            const res = await resetDraw(password, newPinsForAll)
+            const res = await resetDraw(password)
             if (!res.ok) return errorMessage(res.error, res.retryAfterSeconds)
             onDrawReset()
-            if (res.pins.length > 0) {
-              setPins(res.pins)
-              setStage('pins')
-            } else {
-              logout()
-            }
+            logout()
             return null
           }}
           onCancel={() => setStage('settings')}
         >
-          {drawActive && (
-            <label className="mb-1 flex cursor-pointer items-start gap-3 rounded-xl bg-pine/5 px-3 py-2.5 text-sm text-pine-dark/80">
-              <input
-                type="checkbox"
-                checked={newPinsForAll}
-                onChange={(e) => setNewPinsForAll(e.target.checked)}
-                className="mt-0.5 size-4 accent-[#c8102e]"
-              />
-              <span>
-                <b>Also create new PINs</b> for everyone. Leave this off to keep the PINs people already have.
-              </span>
-            </label>
-          )}
         </PasswordForm>
       </Modal>
 
-      {/* 4. new PINs, shown once */}
-      <Modal open={open && stage === 'pins'} onClose={logout} title="Participant PINs" icon={<KeyRound className="size-7" />}>
-        <p className="mb-3 rounded-xl bg-santa/10 px-3 py-2 text-sm font-medium text-santa-dark">
-          Shown only once. Send each person <b>only their own PIN</b>, privately (for example in a direct message).
-        </p>
-        <ul className="divide-y divide-pine/10 overflow-hidden rounded-2xl border border-pine/15 bg-white/70">
-          {pins.map((p) => (
-            <li key={p.name} className="flex items-center gap-3 px-4 py-2.5">
-              <span className="flex-1 text-lg font-semibold">{p.name}</span>
-              <span className="font-mono text-2xl font-bold tracking-[0.2em] text-santa">{p.pin}</span>
-              <button
-                type="button"
-                onClick={() => void navigator.clipboard?.writeText(p.pin)}
-                aria-label={`Copy ${p.name}'s PIN`}
-                className="cursor-pointer rounded-lg p-2 text-pine-dark/60 transition hover:bg-black/5 hover:text-pine-dark"
-              >
-                <Copy className="size-4" />
-              </button>
-            </li>
-          ))}
-        </ul>
-        <FestiveButton variant="green" className="mt-5 w-full" onClick={logout}>
-          Done, hide PINs
-        </FestiveButton>
-      </Modal>
     </>
   )
 }

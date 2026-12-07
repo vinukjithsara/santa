@@ -11,7 +11,9 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-const MIGRATION = readFileSync(join(__dirname, '../migrations/20261206000000_secret_santa.sql'), 'utf8')
+const MIGRATIONS = ['20261206000000_secret_santa.sql', '20261207000000_remove_participant_pins.sql'].map((f) =>
+  readFileSync(join(__dirname, '../migrations', f), 'utf8'),
+)
 const PASSWORD = 'test-password' // test-only; the real password is never stored in the repo
 const NAMES = ['Vinuk', 'Sanuthi', 'Ushara', 'Hashini', 'Saarya']
 const IDS = NAMES.map((n) => n.toLowerCase())
@@ -27,8 +29,8 @@ beforeAll(async () => {
     create role authenticated nologin;
     grant usage on schema public to anon, authenticated;
   `)
-  await template.exec(MIGRATION)
-  await template.exec(MIGRATION) // must be safe to run twice
+  for (const sql of MIGRATIONS) await template.exec(sql)
+  await template.exec(MIGRATIONS[1]) // the upgrade must be safe to run twice
   await template.query(`select santa_private.set_settings_password($1)`, [PASSWORD])
 }, 60_000)
 
@@ -52,8 +54,8 @@ async function rpc(fn: string, args: unknown[] = []): Promise<Json> {
   return row.r
 }
 
-const resetDraw = (password = PASSWORD, newPins = false) => rpc('reset_draw', [password, newPins])
-const draw = (id: string, pin: string, requestId: string = randomUUID()) => rpc('draw_secret_santa', [id, pin, requestId])
+const resetDraw = (password = PASSWORD) => rpc('reset_draw', [password])
+const draw = (id: string, requestId: string = randomUUID()) => rpc('draw_secret_santa', [id, requestId])
 
 /** The stored assignment (superuser only: the API cannot read it). */
 async function storedAssignment(): Promise<Record<string, string>> {
@@ -75,10 +77,8 @@ function expectValidFivePersonDraw(a: Record<string, string>) {
   }
 }
 
-async function startDraw(): Promise<Record<string, string>> {
-  const res = await resetDraw()
-  expect(res.ok).toBe(true)
-  return Object.fromEntries((res.pins as { name: string; pin: string }[]).map((p) => [p.name.toLowerCase(), p.pin]))
+async function startDraw(): Promise<void> {
+  expect(await resetDraw()).toEqual({ ok: true })
 }
 
 describe('generating the assignment', () => {
@@ -135,30 +135,17 @@ describe('starting / resetting the draw (settings password)', () => {
   it('needs the password and never returns the assignment', async () => {
     expect(await resetDraw('wrong')).toEqual({ ok: false, error: 'wrong_password' })
     expect((await db.query('select * from public.assignments')).rows).toHaveLength(0)
-
-    const res = await resetDraw()
-    expect(Object.keys(res).sort()).toEqual(['ok', 'pins'])
-    const pins = res.pins as { name: string; pin: string }[]
-    expect(pins.map((p) => p.name)).toEqual(NAMES)
-    for (const p of pins) expect(p.pin).toMatch(/^\d{6}$/)
+    expect(await resetDraw()).toEqual({ ok: true }) // nothing else: no assignments, no PINs
     expectValidFivePersonDraw(await storedAssignment())
   })
 
-  it('a normal reset keeps PINs, makes a fresh draw and clears who has picked', async () => {
-    const pins = await startDraw()
-    expect((await draw('vinuk', pins.vinuk)).ok).toBe(true)
-
-    expect(await resetDraw()).toEqual({ ok: true, pins: [] })
+  it('a reset makes a fresh draw and clears who has picked', async () => {
+    await startDraw()
+    expect((await draw('vinuk')).ok).toBe(true)
+    await startDraw()
     const status = await rpc('get_draw_status')
     expect((status.participants as { completed: boolean }[]).every((p) => !p.completed)).toBe(true)
-    expect((await draw('vinuk', pins.vinuk)).ok).toBe(true) // same PIN still works
-  })
-
-  it('can create new PINs for everyone; old PINs stop working', async () => {
-    const pins = await startDraw()
-    const fresh = await resetDraw(PASSWORD, true)
-    expect((fresh.pins as unknown[]).length).toBe(5)
-    expect(await draw('sanuthi', pins.sanuthi)).toEqual({ ok: false, error: 'wrong_pin' })
+    expect((await draw('vinuk')).ok).toBe(true) // can pick again in the new round
   })
 
   it('locks the password for 5 minutes after 5 wrong tries', async () => {
@@ -173,18 +160,17 @@ describe('starting / resetting the draw (settings password)', () => {
   })
 })
 
-describe('drawing', () => {
+describe('drawing (no PINs)', () => {
   it('refuses to draw before the organiser starts the draw', async () => {
-    expect(await draw('vinuk', '123456')).toEqual({ ok: false, error: 'not_started' })
+    expect(await draw('vinuk')).toEqual({ ok: false, error: 'not_started' })
   })
 
   it('all five draw in a random order: unique recipients, no self, no reciprocal pairs', async () => {
-    const pins = await startDraw()
     for (let round = 0; round < 15; round++) {
-      if (round > 0) expect((await resetDraw()).ok).toBe(true) // fresh draw, same PINs
+      await startDraw() // fresh draw each round
       const got: Record<string, string> = {}
       for (const id of [...IDS].sort(() => Math.random() - 0.5)) {
-        const res = await draw(id, pins[id])
+        const res = await draw(id)
         expect(res.ok).toBe(true)
         expect(Object.keys(res).sort()).toEqual(['ok', 'recipient']) // only their own recipient
         got[id] = (res.recipient as string).toLowerCase()
@@ -195,45 +181,49 @@ describe('drawing', () => {
   }, 60_000)
 
   it('marks the participant completed immediately (visible to everyone) and blocks a second draw', async () => {
-    const pins = await startDraw()
-    expect((await draw('hashini', pins.hashini)).ok).toBe(true)
+    await startDraw()
+    expect((await draw('hashini')).ok).toBe(true)
     const status = await rpc('get_draw_status')
     const parts = status.participants as { id: string; completed: boolean }[]
     expect(parts.find((p) => p.id === 'hashini')!.completed).toBe(true)
     expect(parts.filter((p) => p.completed)).toHaveLength(1)
-    expect(await draw('hashini', pins.hashini)).toEqual({ ok: false, error: 'already_picked' })
+    expect(await draw('hashini')).toEqual({ ok: false, error: 'already_picked' })
   })
 
   it('a dropped connection can be retried by the same phone only', async () => {
-    const pins = await startDraw()
+    await startDraw()
     const requestId = randomUUID()
-    const first = await draw('ushara', pins.ushara, requestId)
+    const first = await draw('ushara', requestId)
     expect(first.ok).toBe(true)
-    expect(await draw('ushara', pins.ushara, requestId)).toEqual(first) // same phone retries
-    expect(await draw('ushara', pins.ushara, randomUUID())).toEqual({ ok: false, error: 'already_picked' }) // anyone else
-    expect(await draw('ushara', '000000', requestId)).toEqual({ ok: false, error: 'already_picked' }) // wrong PIN
+    expect(await draw('ushara', requestId)).toEqual(first) // same phone, same attempt
+    expect(await draw('ushara', randomUUID())).toEqual({ ok: false, error: 'already_picked' }) // anyone else
+    expect(await draw('ushara', null as unknown as string)).toEqual({ ok: false, error: 'already_picked' })
   })
 
-  it('rejects a wrong PIN and locks that participant after 5 wrong tries', async () => {
-    const pins = await startDraw()
-    for (let i = 0; i < 5; i++) expect(await draw('saarya', pins.saarya === '000000' ? '111111' : '000000')).toEqual({ ok: false, error: 'wrong_pin' })
-    expect((await draw('saarya', pins.saarya)).error).toBe('locked')
-    const status = await rpc('get_draw_status')
-    expect((status.participants as { id: string; completed: boolean }[]).find((p) => p.id === 'saarya')!.completed).toBe(false)
-  })
-
-  it("one person's PIN does not work for another", async () => {
-    const pins = await startDraw()
-    if (pins.vinuk !== pins.saarya) expect(await draw('saarya', pins.vinuk)).toEqual({ ok: false, error: 'wrong_pin' })
+  it('unknown names are refused', async () => {
+    await startDraw()
+    expect(await draw('santa')).toEqual({ ok: false, error: 'unknown_participant' })
   })
 
   it('never reveals anything if the stored draw has become invalid', async () => {
-    const pins = await startDraw()
+    await startDraw()
     await db.query(`delete from public.assignments where true`)
     await db.query(
       `insert into public.assignments values ('vinuk','hashini'),('hashini','vinuk'),('sanuthi','ushara'),('ushara','saarya'),('saarya','sanuthi')`,
     )
-    expect(await draw('vinuk', pins.vinuk)).toEqual({ ok: false, error: 'invalid_draw' })
+    expect(await draw('vinuk')).toEqual({ ok: false, error: 'invalid_draw' })
+  })
+
+  it('the PIN system is completely gone', async () => {
+    const fns = (await db.query<{ sig: string }>(
+      `select p.oid::regprocedure::text as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('public','santa_private') and p.proname in ('draw_secret_santa','reset_draw','random_pin')`,
+    )).rows.map((r) => r.sig).sort()
+    expect(fns).toEqual(['draw_secret_santa(text,uuid)', 'reset_draw(text)'])
+    const cols = (await db.query<{ c: string }>(
+      `select column_name c from information_schema.columns where table_name = 'participant_secrets' order by 1`,
+    )).rows.map((r) => r.c)
+    expect(cols).toEqual(['draw_request_id', 'participant_id'])
   })
 })
 
@@ -248,7 +238,7 @@ describe('privacy and security (as the public website role)', () => {
     expect((status.participants as { name: string }[]).map((p) => p.name)).toEqual(NAMES)
   })
 
-  it('cannot read assignments, PINs or the password hash', async () => {
+  it('cannot read assignments or the password hash', async () => {
     await startDraw()
     for (const table of ['assignments', 'participant_secrets', 'admin_config']) {
       await expect(asAnon(`select * from public.${table}`)).rejects.toThrow(/permission denied/)
@@ -264,7 +254,7 @@ describe('privacy and security (as the public website role)', () => {
   })
 
   it('cannot call the private helpers', async () => {
-    for (const fn of ['generate_assignment()', 'find_assignment_problems()', "set_settings_password('hacked123')", 'random_pin()']) {
+    for (const fn of ['generate_assignment()', 'find_assignment_problems()', "set_settings_password('hacked123')"]) {
       await expect(asAnon(`select santa_private.${fn}`)).rejects.toThrow(/permission denied/)
     }
   })

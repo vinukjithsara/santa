@@ -15,14 +15,14 @@ export interface DrawStatus {
 
 /** network: could not reach Supabase. server: Supabase answered with an error (e.g. SQL not installed). */
 type CommonError = 'network' | 'server' | 'not_configured'
-export type DrawError = CommonError | 'not_started' | 'unknown_participant' | 'already_picked' | 'wrong_pin' | 'locked' | 'invalid_draw'
+export type DrawError = CommonError | 'not_started' | 'unknown_participant' | 'already_picked' | 'invalid_draw'
 export type AdminError = CommonError | 'wrong_password' | 'locked'
 
 type Failure<E> = { ok: false; error: E; retryAfterSeconds?: number }
 export type StatusResult = { ok: true; status: DrawStatus } | Failure<CommonError>
 export type DrawResult = { ok: true; recipient: string } | Failure<DrawError>
 export type AdminResult = { ok: true } | Failure<AdminError>
-export type ResetResult = { ok: true; pins: { name: string; pin: string }[] } | Failure<AdminError>
+export type ResetResult = { ok: true } | Failure<AdminError>
 
 export const isConfigured = supabase !== null
 
@@ -73,8 +73,8 @@ function newRequestId(): string {
  * with the SAME request id, so the server can safely hand this phone the same answer
  * instead of "already picked".
  */
-export async function drawSecretSanta(participantId: string, pin: string): Promise<DrawResult> {
-  const args = { p_participant_id: participantId, p_pin: pin.trim(), p_request_id: newRequestId() }
+export async function drawSecretSanta(participantId: string): Promise<DrawResult> {
+  const args = { p_participant_id: participantId, p_request_id: newRequestId() }
   let res: DrawResult | Failure<CommonError> = { ok: false, error: 'network' }
   for (const wait of [0, 700, 1800]) {
     if (wait) await sleep(wait)
@@ -88,8 +88,8 @@ export async function verifySettingsPassword(password: string): Promise<AdminRes
   return (await rpc<AdminResult>('verify_settings_password', { p_password: password })) as AdminResult
 }
 
-export async function resetDraw(password: string, newPins: boolean): Promise<ResetResult> {
-  return (await rpc<ResetResult>('reset_draw', { p_password: password, p_new_pins: newPins })) as ResetResult
+export async function resetDraw(password: string): Promise<ResetResult> {
+  return (await rpc<ResetResult>('reset_draw', { p_password: password })) as ResetResult
 }
 
 const minutes = (s?: number) => Math.max(1, Math.ceil((s ?? 60) / 60))
@@ -99,8 +99,6 @@ export function errorMessage(error: DrawError | AdminError, retryAfterSeconds?: 
   switch (error) {
     case 'already_picked':
       return 'This participant has already picked!'
-    case 'wrong_pin':
-      return "That PIN isn't right. Check it and try again."
     case 'wrong_password':
       return 'Incorrect password!'
     case 'locked':

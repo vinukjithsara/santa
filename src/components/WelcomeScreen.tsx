@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { CircleCheck, Gift, KeyRound, Loader2, PartyPopper, RefreshCw, UserRound, WifiOff } from 'lucide-react'
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { drawSecretSanta, errorMessage, type DrawStatus } from '../lib/api'
 import { useSettings } from '../lib/settingsContext'
 import { Bowl } from './Bowl'
@@ -50,7 +50,6 @@ function InfoCard({ icon, title, children }: { icon: ReactNode; title: string; c
 
 export function WelcomeScreen({ status, connectionError, live, onRetry, onPicked, onCompleted }: WelcomeScreenProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [pin, setPin] = useState('')
   const [message, setMessage] = useState<string | null>(null)
   const [phase, setPhase] = useState<Phase>('idle')
   const busy = useRef(false) // blocks double taps / duplicate submissions
@@ -107,19 +106,14 @@ export function WelcomeScreen({ status, connectionError, live, onRetry, onPicked
     if (r) onPicked(r.giverName, r.recipient)
   }
 
-  const pick = async (e?: FormEvent) => {
-    e?.preventDefault()
+  const pick = async () => {
     if (!selected || busy.current) return
-    if (!/^\d{6}$/.test(pin.trim())) {
-      setMessage('Enter your 6-digit PIN.')
-      return
-    }
     busy.current = true
     setMessage(null)
     setPhase('checking')
     sfx('shake')
     const giver = selected
-    const [res] = await Promise.all([drawSecretSanta(giver.id, pin), new Promise((r) => setTimeout(r, animations ? 1000 : 0))])
+    const [res] = await Promise.all([drawSecretSanta(giver.id), new Promise((r) => setTimeout(r, animations ? 1000 : 0))])
 
     if (!res.ok) {
       busy.current = false
@@ -128,7 +122,6 @@ export function WelcomeScreen({ status, connectionError, live, onRetry, onPicked
       if (res.error === 'already_picked') {
         onCompleted(giver.id)
         setSelectedId(null)
-        setPin('')
       }
       return
     }
@@ -136,7 +129,6 @@ export function WelcomeScreen({ status, connectionError, live, onRetry, onPicked
     // Success: the server has already marked this participant as completed.
     onCompleted(giver.id)
     setSelectedId(null)
-    setPin('')
     result.current = { giverName: giver.name, recipient: res.recipient }
     sfx('whoosh')
     if (animations) setPhase('emerging')
@@ -151,7 +143,6 @@ export function WelcomeScreen({ status, connectionError, live, onRetry, onPicked
       return
     }
     setMessage(null)
-    setPin('')
     if (id !== selectedId) sfx('select')
     setSelectedId(id === selectedId ? null : id)
   }
@@ -205,7 +196,7 @@ export function WelcomeScreen({ status, connectionError, live, onRetry, onPicked
           {!status.active ? (
             <div className="py-4 text-center">
               <p className="font-display text-3xl font-bold text-gold">The draw starts soon 🎄</p>
-              <p className="mt-2 text-snow/75">The organiser will start it and give everyone their private PIN.</p>
+              <p className="mt-2 text-snow/75">The organiser will start it in a moment.</p>
             </div>
           ) : (
             <>
@@ -247,52 +238,15 @@ export function WelcomeScreen({ status, connectionError, live, onRetry, onPicked
                 })}
               </ul>
 
-              {/* step 2: private PIN */}
-              <AnimatePresence initial={false}>
-                {selected && (
-                  <motion.form
-                    key="pin"
-                    onSubmit={pick}
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="overflow-hidden"
-                    autoComplete="off"
-                    onAnimationComplete={(def) => {
-                      // On phones the PIN box opens below the fold: bring it (and any message) into view.
-                      if (typeof def === 'object' && def && 'opacity' in def && def.opacity === 1) {
-                        document.getElementById('pin')?.scrollIntoView({ block: 'center', behavior: animations ? 'smooth' : 'auto' })
-                      }
-                    }}
-                  >
-                    <label htmlFor="pin" className="mt-4 flex items-center justify-center gap-2 text-base text-gold-light sm:text-lg">
-                      <span className="grid size-7 place-items-center rounded-full bg-gold text-sm font-bold text-santa-dark">2</span>
-                      Hi <b>{selected.name}</b>! Enter your private PIN
-                    </label>
-                    <input
-                      id="pin"
-                      type="password"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={6}
-                      autoFocus
-                      autoComplete="off"
-                      disabled={picking}
-                      value={pin}
-                      onChange={(e) => {
-                        setPin(e.target.value.replace(/\D/g, '').slice(0, 6))
-                        setMessage(null)
-                      }}
-                      placeholder="••••••"
-                      aria-label={`PIN for ${selected.name}`}
-                      className="mx-auto mt-3 block w-52 rounded-2xl border-2 border-gold/50 bg-white/95 px-4 py-3 text-center text-2xl tracking-[0.5em] text-pine-dark outline-none focus:border-gold focus:ring-4 focus:ring-gold/30"
-                    />
-                  </motion.form>
-                )}
-              </AnimatePresence>
-
               <p role="status" aria-live="polite" className={`mt-4 min-h-7 text-center text-base sm:text-lg ${message ? 'font-semibold text-[#ffb4bd]' : 'text-snow/60'}`}>
-                {message ?? (selected ? 'Nobody else is looking? Then press the big red button.' : 'Tap your own name. Names with a ✓ have already picked.')}
+                {message ??
+                  (selected ? (
+                    <>
+                      Hi <b className="text-gold-light">{selected.name}</b>! Only pick if this is really you, you can pick just once.
+                    </>
+                  ) : (
+                    'Tap your own name. Names with a ✓ have already picked.'
+                  ))}
               </p>
             </>
           )}
@@ -300,14 +254,14 @@ export function WelcomeScreen({ status, connectionError, live, onRetry, onPicked
 
         {status.active && (
           <motion.div
-            animate={selected && !picking && pin.length === 6 ? { scale: [1, 1.04, 1] } : { scale: 1 }}
-            transition={{ duration: 1.4, repeat: selected && !picking && pin.length === 6 ? Infinity : 0 }}
+            animate={selected && !picking ? { scale: [1, 1.04, 1] } : { scale: 1 }}
+            transition={{ duration: 1.4, repeat: selected && !picking ? Infinity : 0 }}
             className="mt-5 w-full sm:w-auto lg:w-full"
           >
             <FestiveButton
               size="xl"
               className="w-full sm:min-w-[440px] lg:min-w-0"
-              disabled={(!selected || pin.length !== 6) && !picking}
+              disabled={!selected && !picking}
               aria-busy={picking}
               onClick={() => void pick()}
             >
