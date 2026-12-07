@@ -7,6 +7,7 @@ import { MusicToggle } from './components/MusicToggle'
 import { RevealScreen } from './components/RevealScreen'
 import { SettingsPanel } from './components/SettingsPanel'
 import { WelcomeScreen } from './components/WelcomeScreen'
+import { projectRef } from './lib/api'
 import { useSettings } from './lib/settingsContext'
 import { useDrawStatus } from './lib/useDrawStatus'
 
@@ -18,7 +19,7 @@ interface ActiveReveal {
 }
 
 export default function App() {
-  const { status, error, live, refresh, markCompleted } = useDrawStatus()
+  const { status, error, live, lastSync, refresh, markCompleted, drawWasReset } = useDrawStatus()
   const [reveal, setReveal] = useState<ActiveReveal | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const { animations, sfx } = useSettings()
@@ -78,10 +79,18 @@ export default function App() {
           participantCount={status?.participants.length ?? 5}
           drawActive={status?.active ?? false}
           onClose={() => setSettingsOpen(false)}
-          onDrawReset={() => void refresh()}
+          onDrawReset={drawWasReset}
         />
 
         <MusicToggle />
+
+        {/* Small diagnostics: lets you check that every phone uses the same database and is syncing. */}
+        {projectRef && !reveal && (
+          <p className="pointer-events-none fixed inset-x-0 bottom-1 z-[55] text-center text-[10px] text-pine-dark/70 sm:text-[11px]">
+            DB {projectRef} · {live ? 'live' : 'polling'}
+            {lastSync && ` · synced ${lastSync.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`}
+          </p>
+        )}
       </div>
     </MotionConfig>
   )

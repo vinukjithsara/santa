@@ -1,3 +1,4 @@
+import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 
 export interface ParticipantStatus {
@@ -119,26 +120,47 @@ export function errorMessage(error: DrawError | AdminError, retryAfterSeconds?: 
 
 type Unsubscribe = () => void
 
+/** The Supabase project this build talks to (e.g. "abcd1234"), shown so phones can be compared. */
+export const projectRef: string | null = (() => {
+  try {
+    const url = import.meta.env.VITE_SUPABASE_URL
+    return url ? new URL(url).hostname.split('.')[0] : null
+  } catch {
+    return null
+  }
+})()
+
+let liveChannel: RealtimeChannel | null = null
+
 /**
- * Live updates: a participant's picked flag changes, or the draw is reset.
+ * Live updates. Two independent signals, and either one makes every phone re-read the
+ * status from the database (the database is always the source of truth):
+ *   1. Postgres changes on participants / draw_state (needs the tables in the
+ *      supabase_realtime publication),
+ *   2. a "changed" broadcast that a phone sends right after a successful draw or reset
+ *      (works even if database change events are not being delivered).
  * `onLive(true)` once connected, `onLive(false)` if the connection is lost.
  */
-export function subscribeToDraw(handlers: {
-  onParticipant: (id: string, completed: boolean) => void
-  onDrawChanged: () => void
-  onLive: (live: boolean) => void
-}): Unsubscribe {
+export function subscribeToDraw(handlers: { onChange: () => void; onLive: (live: boolean) => void }): Unsubscribe {
   if (!supabase) return () => {}
   const client = supabase
   const channel = client
-    .channel('secret-santa-draw')
-    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'participants' }, (payload) => {
-      const row = payload.new as { id?: string; completed_at?: string | null }
-      if (row.id) handlers.onParticipant(row.id, row.completed_at != null)
+    .channel('secret-santa-draw', { config: { broadcast: { self: false } } })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'participants' }, () => handlers.onChange())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'draw_state' }, () => handlers.onChange())
+    .on('broadcast', { event: 'changed' }, () => handlers.onChange())
+    .subscribe((state, err) => {
+      if (err) console.warn('[secret-santa] realtime:', state, err)
+      handlers.onLive(state === 'SUBSCRIBED')
     })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'draw_state' }, () => handlers.onDrawChanged())
-    .subscribe((state) => handlers.onLive(state === 'SUBSCRIBED'))
+  liveChannel = channel
   return () => {
+    if (liveChannel === channel) liveChannel = null
     void client.removeChannel(channel)
   }
+}
+
+/** Tells every other open phone to re-read the status now (after a draw or reset). */
+export function announceChange(): void {
+  void liveChannel?.send({ type: 'broadcast', event: 'changed', payload: { at: Date.now() } }).catch(() => {})
 }

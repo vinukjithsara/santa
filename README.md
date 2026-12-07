@@ -79,10 +79,27 @@ npm run dev                   # http://localhost:5173
 Do this on your real Supabase project:
 
 1. Start the draw and note the PINs.
-2. Open the site on **two phones**. The status pill on both should say **● Live**.
+2. Open the site on **two phones**. The status pill on both should say **● Live**, and the footer must show the **same** `DB …` id on both.
 3. On phone 1, draw as one person. On phone 2, that name should get a green ✓ **within a second or two**, without refreshing.
 4. On phone 2, tap that name → you should see "This participant has already picked!".
 5. Then **Reset draw** (with *Also create new PINs* ticked) before the real event, so nobody has seen a real result.
+
+## If another phone doesn't show someone as picked
+
+Check these in order:
+
+1. **Same website.** Every phone must open the **production URL** (your Vercel domain). Links like `santa-abc123-yourname.vercel.app` point at one specific *older* deployment, which may be the old browser-only version. Pull to refresh after every new deploy.
+2. **Same database.** The tiny footer at the bottom of the welcome screen shows `DB <project-id> · live|polling · synced <time>`. The project id must be **the same on every phone**, and the "synced" time should keep moving.
+3. **Live updates.** The footer should say `live`.
+   - If it says `polling`, phones still update every few seconds, but Realtime isn't connected.
+   - In Supabase, check **Database → Publications → supabase_realtime** includes `participants` and `draw_state`. Re-running the migration SQL adds them.
+4. **Shared state is saved.** In Supabase's **Table Editor**, `participants.completed_at` should be filled in for everyone who has drawn.
+
+Phones re-read the status from the database:
+- on load,
+- when the app is reopened or comes back online,
+- whenever Realtime reports a change (a database change, or a "changed" signal another phone sends after drawing),
+- every 10 seconds as a safety net.
 
 ## Tests
 
